@@ -46,11 +46,32 @@ def _is_bibliography_entry(sentence: str) -> bool:
     ))
 
 
+def _is_toc_line(sentence: str) -> bool:
+    # Fihrist satırı: "1. Giriş .... 5" / "Giriş .... 12" — sayfa numarası, iddia değil.
+    return bool(re.search(r"\.{2,}", sentence) or re.match(
+        r"^\s*(?:[IVXLC]+|\d+)\s*[.)]?\s*[A-ZÇĞİÖŞÜ][^\d]*\d+\s*$", sentence
+    ) or re.match(r"^[A-ZÇĞİÖŞÜ][\w\s]+[^\d]*\s\d+\s*$", sentence))
+
+
+def _is_heading_number(s: str) -> bool:
+    # Başlık numarası: "2.1.1." / "2.1 Giriş" / "I. Bölüm" — sayı, iddia değil.
+    # Şekil/Tablo başlığı: "Şekil 1.1." / "Tablo 2.1" — sayı, iddia değil.
+    return bool(re.match(r"^\s*(?:\d+|[IVX]+)(?:\.\d+)*\.?\s*(?:[A-ZÇĞİÖŞÜ][\w\s]*|)$", s) and len(s.split()) <= 8) or bool(
+        re.match(r"^\s*(?:Şekil|Tablo|Figure|Table)\s+\d+(?:\.\d+)*\.?\s*$", s, re.IGNORECASE)
+    )
+
+
+def _is_caption(s: str) -> bool:
+    return bool(re.match(r"^\s*(Şekil|Çizelge|Tablo|Figure|Table)\b", s, re.IGNORECASE))
+
+
 def _find_numeric_claims(sentences: list[str]) -> list[str]:
     claims = []
     for s in sentences:
-        if _is_bibliography_entry(s) or re.match(r"^[A-ZÇĞİÖŞÜ][\w\s]+,\s*\d+\(", s):
+        if _is_bibliography_entry(s) or _is_toc_line(s) or _is_heading_number(s) or _is_caption(s) or re.match(r"^[A-ZÇĞİÖŞÜ][\w\s]+,\s*\d+\(", s):
             continue
+        if ":" in s and re.search(r"\d+/\d+/\d+", s):
+            continue  # Tarih meta bilgisi (örn. "Tez Savunma Tarihi: 20/05/2025") iddia değil.
         if NUMERIC_RE.search(s) and not _sentence_has_citation(s):
             claims.append(s)
     return claims[:10]
@@ -59,6 +80,11 @@ def _find_numeric_claims(sentences: list[str]) -> list[str]:
 def _find_absolute_claims(sentences: list[str]) -> list[str]:
     claims = []
     for s in sentences:
+        if _is_bibliography_entry(s) or _is_toc_line(s) or _is_heading_number(s) or _is_caption(s):
+            continue
+        # Başlık satırı (nokta ile bitmeyen, kısa) kesinlik ifadesi değildir.
+        if not s.rstrip().endswith((".", "!", "?")) and len(s.split()) <= 8:
+            continue
         low = s.lower()
         if any(re.search(rf"\b{w}\b", low) for w in ABSOLUTE_WORDS):
             claims.append(s)
@@ -66,13 +92,29 @@ def _find_absolute_claims(sentences: list[str]) -> list[str]:
 
 
 async def _verify_dois(dois: list[str], client: httpx.AsyncClient) -> list[dict[str, Any]]:
+    # DOI, mümkün olan tüm kaynaklarda sorgulanır: CrossRef, OpenAlex, Semantic Scholar.
+    # Herhangi birinde 200 dönerse DOI var sayılır (tek kaynağa bağımlılık yok).
     results = []
     for doi in dois:
-        try:
-            resp = await client.head(f"https://api.crossref.org/works/{urllib.parse.quote(doi, safe='')}", timeout=8)
-            results.append({"doi": doi, "exists": resp.status_code == 200, "status_code": resp.status_code})
-        except Exception:
-            results.append({"doi": doi, "exists": False, "status_code": None})
+        q = urllib.parse.quote(doi, safe="")
+        exists = False
+        status_code = None
+        for url in (
+            f"https://api.crossref.org/works/{q}",
+            f"https://api.openalex.org/works/https://doi.org/{q}",
+            f"https://api.semanticscholar.org/graph/v1/DOI/{q}",
+        ):
+            try:
+                resp = await client.get(url, timeout=8)
+                if resp.status_code == 200:
+                    exists = True
+                    status_code = resp.status_code
+                    break
+                if status_code is None:
+                    status_code = resp.status_code
+            except Exception:
+                continue
+        results.append({"doi": doi, "exists": exists, "status_code": status_code})
     return results
 
 
@@ -182,7 +224,7 @@ async def analyze_validation(text: str, profile: dict[str, Any] | None = None) -
         "bibliography_without_text": refs["bibliography_without_text"],
         "notes": [
             "Doğrulanamayan bilgi yanlış işaretlenmez; belirsizlik açıkça belirtilir.",
-            "DOI kontrolü CrossRef üzerinden yapılır; erişilemeyen DOI 'bulunamadı' sayılır.",
+            "DOI kontrolü CrossRef, OpenAlex ve Semantic Scholar'da sorgulanır; herhangi birinde bulunan DOI geçerli sayılır.",
             "LLM şüphe listesi kesin hüküm değildir; risk göstergesidir.",
         ],
     }
