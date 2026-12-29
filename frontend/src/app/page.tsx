@@ -32,6 +32,9 @@ export default function Dashboard() {
   const [litResult, setLitResult] = useState<any>(null);
   const [litStatus, setLitStatus] = useState<"idle" | "running" | "done" | "error">("idle");
   const [litError, setLitError] = useState<string | null>(null);
+  const [harmonyResult, setHarmonyResult] = useState<any>(null);
+  const [harmonyStatus, setHarmonyStatus] = useState<"idle" | "running" | "done" | "error">("idle");
+  const [harmonyError, setHarmonyError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   async function handleUpload() {
@@ -113,6 +116,30 @@ export default function Dashboard() {
     } catch (e: any) {
       setAuditError(e?.message ?? "Bilinmeyen hata");
       setAuditStatus("error");
+    }
+  }
+
+  async function handleHarmony() {
+    if (!docId) {
+      setHarmonyError("Önce bir belge yükleyin.");
+      setHarmonyStatus("error");
+      return;
+    }
+    setHarmonyStatus("running");
+    setHarmonyError(null);
+    setHarmonyResult(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/harmony/${docId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) throw new Error(`Panel başarısız (${res.status})`);
+      setHarmonyResult(await res.json());
+      setHarmonyStatus("done");
+    } catch (e: any) {
+      setHarmonyError(e?.message ?? "Bilinmeyen hata");
+      setHarmonyStatus("error");
     }
   }
 
@@ -464,6 +491,72 @@ export default function Dashboard() {
           )}
         </div>
 
+
+        <div className="mt-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold">Akademik Uyum Paneli</h2>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                Yapısal, doğrulama, kaynak, AI ve dil uyumunu tek birleşik skorla birleştirir.
+              </p>
+            </div>
+            <button
+              onClick={handleHarmony}
+              disabled={harmonyStatus === "running" || !docId}
+              className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {harmonyStatus === "running" ? "Hesaplanıyor…" : "Paneli hesapla"}
+            </button>
+          </div>
+          {harmonyError && (
+            <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{harmonyError}</div>
+          )}
+          {harmonyResult && (() => {
+            const dims = harmonyResult.dimensions ?? [];
+            const pts = dims.map((d: any, i: number) => {
+              const ang = -Math.PI / 2 + (i * 2 * Math.PI) / dims.length;
+              const r = 70 + (d.score / 100) * 70;
+              return `${120 + r * Math.cos(ang)},${120 + r * Math.sin(ang)}`;
+            }).join(" ");
+            return (
+              <div className="mt-4">
+                <div className="flex flex-wrap items-center gap-4">
+                  <svg viewBox="0 0 240 240" className="h-56 w-56 shrink-0">
+                    {[0.33, 0.66, 1].map((s) => (
+                      <polygon key={s} points={dims.map((_d: any, i: number) => {
+                        const ang = -Math.PI / 2 + (i * 2 * Math.PI) / dims.length;
+                        const r = 140 * s;
+                        return `${120 + r * Math.cos(ang)},${120 + r * Math.sin(ang)}`;
+                      }).join(" ")} fill="none" stroke="#94a3b8" strokeWidth="1" />
+                    ))}
+                    <polygon points={pts} fill="rgba(16,185,129,0.35)" stroke="#10b981" strokeWidth="2" />
+                    {dims.map((d: any, i: number) => {
+                      const ang = -Math.PI / 2 + (i * 2 * Math.PI) / dims.length;
+                      return <text key={i} x={120 + 158 * Math.cos(ang)} y={120 + 158 * Math.sin(ang)} textAnchor="middle" dominantBaseline="middle" className="fill-slate-500 dark:fill-slate-400" fontSize="11">{d.label}</text>;
+                    })}
+                  </svg>
+                  <div>
+                    <div className="text-5xl font-bold tabular-nums">{harmonyResult.overall_score}%</div>
+                    <div className="mt-1 text-sm text-slate-500 dark:text-slate-400">Birleşik Akademik Uyum Skoru · {harmonyResult.level}</div>
+                    <div className="mt-2 text-sm text-slate-500 dark:text-slate-400">Kelime: {harmonyResult.word_count} · Denetim: {harmonyResult.audit_compliance_score}% · Doğrulama: {harmonyResult.validation_verification_score}%</div>
+                  </div>
+                </div>
+                <div className="mt-3 space-y-2">
+                  {dims.map((d: any) => (
+                    <div key={d.key}>
+                      <div className="flex justify-between text-sm"><span>{d.label}</span><span className="font-semibold tabular-nums">{d.score}% (ağırlık %{Math.round(d.weight * 100)})</span></div>
+                      <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800"><div className="h-2 rounded-full bg-emerald-500" style={{ width: `${d.score}%` }} /></div>
+                      <p className="text-xs text-slate-400 dark:text-slate-500">{d.detail}</p>
+                    </div>
+                  ))}
+                </div>
+                <ul className="mt-3 space-y-1 text-xs text-slate-400 dark:text-slate-500">
+                  {harmonyResult.notes?.map((n: string, i: number) => <li key={i}>• {n}</li>)}
+                </ul>
+              </div>
+            );
+          })()}
+        </div>
 
         <div className="mt-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-wrap items-center justify-between gap-3">

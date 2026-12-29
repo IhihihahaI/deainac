@@ -150,6 +150,28 @@ class ValidationResult(BaseModel):
     notes: list[str]
 
 
+class HarmonyDimension(BaseModel):
+    key: str
+    label: str
+    score: float
+    weight: float
+    detail: str
+
+
+class HarmonyResult(BaseModel):
+    overall_score: float
+    level: str
+    dimensions: list[HarmonyDimension]
+    word_count: int
+    ai_heuristic_probability: float
+    audit_compliance_score: float
+    validation_verification_score: float
+    matched_count: int
+    reference_count: int
+    in_text_citation_count: int
+    notes: list[str]
+
+
 class LiteraturePaper(BaseModel):
     title: str
     year: Optional[int] = None
