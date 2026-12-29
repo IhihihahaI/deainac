@@ -101,11 +101,12 @@ def _find_absolute_claims(sentences: list[str]) -> list[str]:
 async def _check_one_doi(doi: str, client: httpx.AsyncClient) -> dict[str, Any]:
     q = urllib.parse.quote(doi, safe="")
     exists = False
+    retracted = False
     status_code = None
     for url in (
         f"https://api.crossref.org/works/{q}",
+        f"https://api.semanticscholar.org/graph/v1/DOI/{q}?fields=isRetracted",
         f"https://api.openalex.org/works/https://doi.org/{q}",
-        f"https://api.semanticscholar.org/graph/v1/DOI/{q}",
         f"https://api.datacite.org/dois/{q}",
     ):
         try:
@@ -113,12 +114,25 @@ async def _check_one_doi(doi: str, client: httpx.AsyncClient) -> dict[str, Any]:
             if resp.status_code == 200:
                 exists = True
                 status_code = resp.status_code
+                # Geri çekilmişlik: CrossRef relation (is-retraction-of/is-retracted-by)
+                # veya Semantic Scholar isRetracted bayrağı. 200 dönen retracted da var sayılır.
+                try:
+                    data = resp.json()
+                    if url.startswith("https://api.crossref.org"):
+                        rel = data.get("message", {}).get("relation", {})
+                        retracted = any(k in rel for k in ("is-retraction-of", "is-retracted-by"))
+                    elif url.startswith("https://api.semanticscholar.org"):
+                        retracted = bool(data.get("isRetracted"))
+                    elif url.startswith("https://api.openalex.org"):
+                        retracted = bool(data.get("is_retracted"))
+                except Exception:
+                    pass
                 break
             if status_code is None:
                 status_code = resp.status_code
         except Exception:
             continue
-    return {"doi": doi, "exists": exists, "status_code": status_code}
+    return {"doi": doi, "exists": exists, "retracted": retracted, "status_code": status_code}
 
 
 async def _verify_dois(dois: list[str], client: httpx.AsyncClient) -> list[dict[str, Any]]:
@@ -276,8 +290,10 @@ async def analyze_validation(text: str, profile: dict[str, Any] | None = None) -
 
     checks: list[dict[str, Any]] = []
     for d in doi_checks:
-        checks.append({"id": f"doi_{d['doi']}", "passed": d["exists"],
-                       "message": f"DOI {d['doi']} {'var' if d['exists'] else 'bulunamadı (CrossRef/OpenAlex/Semantic Scholar)'}"})
+        # Geri çekilmiş DOI: var sayılır ama yarım puan (weight 0.5).
+        weight = 0.5 if d.get("retracted") else 1.0
+        checks.append({"id": f"doi_{d['doi']}", "passed": d["exists"], "weight": weight,
+                       "message": f"DOI {d['doi']} {'var (geri çekilmiş — yarım puan)' if d.get('retracted') else 'var' if d['exists'] else 'bulunamadı (CrossRef/OpenAlex/Semantic Scholar)'}"})
     for u in url_checks:
         checks.append({"id": f"url_{u['url']}", "passed": u["exists"],
                        "message": f"URL {u['url']} {'erişilebilir' if u['exists'] else 'erişilemedi'}"})
@@ -297,8 +313,11 @@ async def analyze_validation(text: str, profile: dict[str, Any] | None = None) -
         checks.append({"id": f"llm_{sp.get('claim', '')[:30]}", "passed": False,
                        "message": f"LLM şüphe: {sp.get('claim', '')} — {sp.get('reason', '')}"})
 
-    passed_count = sum(1 for c in checks if c["passed"])
-    score = round(100 * passed_count / len(checks), 1) if checks else 0.0
+    # Geri çekilmiş DOI yarım puan: passed_count ağırlıklı toplam.
+    passed_weight = sum(c.get("weight", 1.0) for c in checks if c["passed"])
+    passed_count = passed_weight
+    score = round(100 * passed_weight / len(checks), 1) if checks else 0.0
+    retracted_dois = [d["doi"] for d in doi_checks if d.get("retracted")]
 
     # Tek kaynak birden çok yerde atıf alabilir: 293 atıfın 124 kaynakça
     # girişine karşılık gelmesi normaldir. Puan, atıf başına (olay) eşleşmeye
@@ -327,6 +346,8 @@ async def analyze_validation(text: str, profile: dict[str, Any] | None = None) -
         "bibliography_match_rate": bibliography_match_rate,
         "resolved_doi_count": len(resolved_dois),
         "doi_count": len(dois),
+        "retracted_count": len(retracted_dois),
+        "retracted_dois": retracted_dois,
         "in_text_without_bibliography": refs["in_text_without_bibliography"],
         "bibliography_without_text": refs["bibliography_without_text"],
         "notes": [
@@ -334,6 +355,7 @@ async def analyze_validation(text: str, profile: dict[str, Any] | None = None) -
             "DOI kontrolü CrossRef, OpenAlex, Semantic Scholar ve DataCite'de sorgulanır; herhangi birinde bulunan DOI geçerli sayılır.",
             "Kaynakçada DOI yazılmayan girişler başlıktan (CrossRef/OpenAlex) DOI ile bulunur; böylece tüm kaynaklar sorgulanır.",
             "Bir kaynak birden çok yerde atıf alabilir; puan atıf başına eşleşmeye göre verilir, yalnızca kaynakçada olmayan atıf puan kırar.",
+            f"Geri çekilmiş makale sayısı: {len(retracted_dois)} (yarım puan; ayrıca listelenir, incelenebilir).",
             "LLM şüphe listesi kesin hüküm değildir; risk göstergesidir.",
         ],
     }
