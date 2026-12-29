@@ -515,24 +515,24 @@ export default function Dashboard() {
             const dims = harmonyResult.dimensions ?? [];
             const pts = dims.map((d: any, i: number) => {
               const ang = -Math.PI / 2 + (i * 2 * Math.PI) / dims.length;
-              const r = 70 + (d.score / 100) * 70;
+              const r = 63 + (d.score / 100) * 63;
               return `${150 + r * Math.cos(ang)},${150 + r * Math.sin(ang)}`;
             }).join(" ");
             return (
               <div className="mt-4">
                 <div className="flex flex-wrap items-center gap-4">
-                  <svg viewBox="0 0 300 300" className="h-52 w-52 shrink-0">
+                  <svg viewBox="0 0 300 300" className="h-48 w-48 shrink-0">
                     {[0.33, 0.66, 1].map((s) => (
                       <polygon key={s} points={dims.map((_d: any, i: number) => {
                         const ang = -Math.PI / 2 + (i * 2 * Math.PI) / dims.length;
-                        const r = 140 * s;
+                        const r = 126 * s;
                         return `${150 + r * Math.cos(ang)},${150 + r * Math.sin(ang)}`;
                       }).join(" ")} fill="none" stroke="#94a3b8" strokeWidth="1" />
                     ))}
                     <polygon points={pts} fill="rgba(16,185,129,0.35)" stroke="#10b981" strokeWidth="2" />
                     {dims.map((d: any, i: number) => {
                       const ang = -Math.PI / 2 + (i * 2 * Math.PI) / dims.length;
-                      return <text key={i} x={150 + 145 * Math.cos(ang)} y={150 + 145 * Math.sin(ang)} textAnchor="middle" dominantBaseline="middle" className="fill-slate-500 dark:fill-slate-400" fontSize="11">{d.label}</text>;
+                      return <text key={i} x={150 + 131 * Math.cos(ang)} y={150 + 131 * Math.sin(ang)} textAnchor="middle" dominantBaseline="middle" className="fill-slate-500 dark:fill-slate-400" fontSize="11">{d.label}</text>;
                     })}
                   </svg>
                   <div>

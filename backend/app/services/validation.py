@@ -92,7 +92,7 @@ def _find_absolute_claims(sentences: list[str]) -> list[str]:
 
 
 async def _verify_dois(dois: list[str], client: httpx.AsyncClient) -> list[dict[str, Any]]:
-    # DOI, mümkün olan tüm kaynaklarda sorgulanır: CrossRef, OpenAlex, Semantic Scholar.
+    # DOI, mümkün olan tüm kaynaklarda sorgulanır: CrossRef, OpenAlex, Semantic Scholar, DataCite.
     # Herhangi birinde 200 dönerse DOI var sayılır (tek kaynağa bağımlılık yok).
     results = []
     for doi in dois:
@@ -103,6 +103,7 @@ async def _verify_dois(dois: list[str], client: httpx.AsyncClient) -> list[dict[
             f"https://api.crossref.org/works/{q}",
             f"https://api.openalex.org/works/https://doi.org/{q}",
             f"https://api.semanticscholar.org/graph/v1/DOI/{q}",
+            f"https://api.datacite.org/dois/{q}",
         ):
             try:
                 resp = await client.get(url, timeout=8)
@@ -182,7 +183,7 @@ async def analyze_validation(text: str, profile: dict[str, Any] | None = None) -
     checks: list[dict[str, Any]] = []
     for d in doi_checks:
         checks.append({"id": f"doi_{d['doi']}", "passed": d["exists"],
-                       "message": f"DOI {d['doi']} {'var' if d['exists'] else 'bulunamadı (CrossRef)'}"})
+                       "message": f"DOI {d['doi']} {'var' if d['exists'] else 'bulunamadı (CrossRef/OpenAlex/Semantic Scholar)'}"})
     for u in url_checks:
         checks.append({"id": f"url_{u['url']}", "passed": u["exists"],
                        "message": f"URL {u['url']} {'erişilebilir' if u['exists'] else 'erişilemedi'}"})
@@ -224,7 +225,7 @@ async def analyze_validation(text: str, profile: dict[str, Any] | None = None) -
         "bibliography_without_text": refs["bibliography_without_text"],
         "notes": [
             "Doğrulanamayan bilgi yanlış işaretlenmez; belirsizlik açıkça belirtilir.",
-            "DOI kontrolü CrossRef, OpenAlex ve Semantic Scholar'da sorgulanır; herhangi birinde bulunan DOI geçerli sayılır.",
+            "DOI kontrolü CrossRef, OpenAlex, Semantic Scholar ve DataCite'de sorgulanır; herhangi birinde bulunan DOI geçerli sayılır.",
             "LLM şüphe listesi kesin hüküm değildir; risk göstergesidir.",
         ],
     }
