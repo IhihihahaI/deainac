@@ -1,6 +1,6 @@
 from fastapi import APIRouter, File, UploadFile, HTTPException
 
-from ...db.store import add_document, get_document, next_id
+from ...db.store import add_document, get_document, next_id, update_status
 from ...models.schemas import DocumentOut, AIProbabilityResult
 from ...services.text_extraction import extract_text, word_count
 from ...services.ai_analysis import analyze_ai_probability
@@ -56,5 +56,5 @@ async def ai_probability_for(doc_id: str):
     if not rec:
         raise HTTPException(status_code=404, detail="Belge bulunamadı")
     result = await analyze_ai_probability(rec["content_text"])
-    rec["status"] = "analiz edildi"
+    update_status(doc_id, "analiz edildi")
     return result
