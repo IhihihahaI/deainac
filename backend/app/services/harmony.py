@@ -22,8 +22,8 @@ async def analyze_harmony(text: str, profile: dict[str, Any] | None = None) -> d
     ind = _linguistic_indicators(text)
     heuristic = _heuristic_probability(ind)
 
-    denom = max(validation["in_text_citation_count"], validation["reference_count"], 1)
-    ref_score = round(100 * validation["matched_count"] / denom, 1) if validation["reference_count"] or validation["in_text_citation_count"] else 0.0
+    # Atıf başına eşleşme: 293 atıfın kaçı kaynakçada var? (tek kaynak çok atıf alabilir)
+    ref_score = validation.get("citation_match_rate", round(100 * validation["matched_count"] / max(validation["in_text_citation_count"], 1), 1))
     ai_score = round((1 - heuristic) * 100, 1)
     lang_score = round(ind["kelime_cesitligi"] * 100, 1)
     word_count = ind["kelime_sayisi"]
@@ -32,7 +32,7 @@ async def analyze_harmony(text: str, profile: dict[str, Any] | None = None) -> d
     dimensions = [
         {"key": "yapısal_uyum", "label": "Yapısal Uyum", "score": audit["compliance_score"], "weight": 0.3, "detail": f"Denetim uyum skoru: {audit['compliance_score']} ({audit['passed_count']}/{audit['passed_count'] + audit['failed_count']} kontrol geçti)"},
         {"key": "doğrulama_uyumu", "label": "Doğrulama Uyumu", "score": validation["verification_score"], "weight": 0.3, "detail": f"Doğrulama skoru: {validation['verification_score']} ({validation['passed_count']}/{validation['passed_count'] + validation['failed_count']} kontrol geçti)"},
-        {"key": "kaynak_uyumu", "label": "Kaynak Uyumu", "score": ref_score, "weight": 0.2, "detail": f"{validation['matched_count']} eşleşme / {denom} (metin içi atıf / kaynakça)"},
+        {"key": "kaynak_uyumu", "label": "Kaynak Uyumu", "score": ref_score, "weight": 0.2, "detail": f"{validation.get('citation_occurrence_matched_count', validation['matched_count'])} atıf eşleşti / {validation['in_text_citation_count']} (tek kaynak çok atıf alabilir)"},
         {"key": "ai_uyumu", "label": "AI Uyumu", "score": ai_score, "weight": 0.1, "detail": f"Sezgisel AI olasılığı {round(heuristic, 3)} → uyum {ai_score}"},
         {"key": "dil_uyumu", "label": "Dil Uyumu", "score": lang_score, "weight": 0.1, "detail": f"Kelime çeşitliliği {ind['kelime_cesitligi']} → {lang_score}"},
     ]

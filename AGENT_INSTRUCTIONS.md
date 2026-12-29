@@ -63,3 +63,17 @@ Takvim: Alfa 8 Ocak 2027 Cuma → Nihai teslim 11 Ocak 2027 Pazartesi 23:59 → 
 - `GET /api/v1/literature/search?q=...&limit=10&from_year=...`: OpenAlex (alaka sıralaması) + Semantic Scholar (atıf sayısı) + CrossRef (yayın türü) zenginleştirme.
 - Analiz: medyan/ortalama atıf, açık erişim oranı, yıl aralığı ve yıl boşlukları, yayın türü dağılımı, en sık yazarlar/konular.
 - Frontend "Literatür Taraması" kartı: sonuç sayısı, medyan atıf, açık erişim %, yıl aralığı + makale listesi (atıf, SS atıf, konu etiketleri, özet).
+
+## Akademik Uyum Paneli (29 Ara 2026)
+- `POST /api/v1/harmony/{doc_id}`: yapısal %30 + doğrulama %30 + kaynak %20 + AI %10 + dil %10 ağırlıklı birleşik skor, seviye (mükemmel/iyi/orta/zayıf).
+- Frontend kartı: radar grafiği (SVG) + boyut barları + ağırlıklar.
+
+## Doğrulama düzeltmeleri (29 Ara 2026)
+- DOI: CrossRef + OpenAlex + Semantic Scholar'da sorgulanır (herhangi birinde 200 → geçerli).
+- Fihrist ("1. Giriş .... 5"), başlık numaraları ("2.1.1."), Şekil/Tablo başlıkları ve tarih meta bilgisi sayısal iddia / kesinlik ifadesi sayılmaz.
+- Radar grafiği ~%10 küçültüldü, viewBox 300'e genişletildi (etiket taşması giderildi).
+
+## Doğrulama / radar düzeltmeleri (29 Ara 2026)
+- DOI: CrossRef + OpenAlex + Semantic Scholar + DataCite'de sorgulanır (herhangi birinde 200 → geçerli).
+- Fihrist (noktalı satırlar), başlık numaraları, Şekil/Tablo/Çizelge başlıkları ve tarih meta bilgisi sayısal iddia / kesinlik ifadesi sayılmaz (fihrist sayfa numarası puanlanmaz).
+- Radar grafiği ~%10 küçültüldü (yarıçap 140→126, etiket 145→131, h-52→h-48).

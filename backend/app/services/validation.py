@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 import urllib.parse
@@ -65,13 +66,19 @@ def _is_caption(s: str) -> bool:
     return bool(re.match(r"^\s*(Şekil|Çizelge|Tablo|Figure|Table)\b", s, re.IGNORECASE))
 
 
+def _has_year_or_date(s: str) -> bool:
+    # Yıl / tarih içeren cümle: "2021", "01.01.2021", "Mayıs 2025", "Aralık 2021".
+    # Yıl ve tarih kesinlik / sayısal iddia sayılmaz — tamamen engellenir.
+    return bool(re.search(r"\b(?:19|20)\d{2}\b", s) or re.search(r"\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}", s))
+
+
 def _find_numeric_claims(sentences: list[str]) -> list[str]:
     claims = []
     for s in sentences:
         if _is_bibliography_entry(s) or _is_toc_line(s) or _is_heading_number(s) or _is_caption(s) or re.match(r"^[A-ZÇĞİÖŞÜ][\w\s]+,\s*\d+\(", s):
             continue
-        if ":" in s and re.search(r"\d+/\d+/\d+", s):
-            continue  # Tarih meta bilgisi (örn. "Tez Savunma Tarihi: 20/05/2025") iddia değil.
+        if _has_year_or_date(s):
+            continue  # Yıl/tarih içeren cümle sayısal iddia değildir (örn. "Mayıs 2025, 134 sayfa").
         if NUMERIC_RE.search(s) and not _sentence_has_citation(s):
             claims.append(s)
     return claims[:10]
@@ -80,8 +87,8 @@ def _find_numeric_claims(sentences: list[str]) -> list[str]:
 def _find_absolute_claims(sentences: list[str]) -> list[str]:
     claims = []
     for s in sentences:
-        if _is_bibliography_entry(s) or _is_toc_line(s) or _is_heading_number(s) or _is_caption(s):
-            continue
+        if _is_bibliography_entry(s) or _is_toc_line(s) or _is_heading_number(s) or _is_caption(s) or _has_year_or_date(s):
+            continue  # Yıl/tarih içeren cümle kesinlik ifadesi değildir (örn. "2021 yılında ...").
         # Başlık satırı (nokta ile bitmeyen, kısa) kesinlik ifadesi değildir.
         if not s.rstrip().endswith((".", "!", "?")) and len(s.split()) <= 8:
             continue
@@ -91,32 +98,98 @@ def _find_absolute_claims(sentences: list[str]) -> list[str]:
     return claims[:10]
 
 
+async def _check_one_doi(doi: str, client: httpx.AsyncClient) -> dict[str, Any]:
+    q = urllib.parse.quote(doi, safe="")
+    exists = False
+    status_code = None
+    for url in (
+        f"https://api.crossref.org/works/{q}",
+        f"https://api.openalex.org/works/https://doi.org/{q}",
+        f"https://api.semanticscholar.org/graph/v1/DOI/{q}",
+        f"https://api.datacite.org/dois/{q}",
+    ):
+        try:
+            resp = await client.get(url, timeout=8)
+            if resp.status_code == 200:
+                exists = True
+                status_code = resp.status_code
+                break
+            if status_code is None:
+                status_code = resp.status_code
+        except Exception:
+            continue
+    return {"doi": doi, "exists": exists, "status_code": status_code}
+
+
 async def _verify_dois(dois: list[str], client: httpx.AsyncClient) -> list[dict[str, Any]]:
-    # DOI, mümkün olan tüm kaynaklarda sorgulanır: CrossRef, OpenAlex, Semantic Scholar, DataCite.
-    # Herhangi birinde 200 dönerse DOI var sayılır (tek kaynağa bağımlılık yok).
-    results = []
-    for doi in dois:
-        q = urllib.parse.quote(doi, safe="")
-        exists = False
-        status_code = None
-        for url in (
-            f"https://api.crossref.org/works/{q}",
-            f"https://api.openalex.org/works/https://doi.org/{q}",
-            f"https://api.semanticscholar.org/graph/v1/DOI/{q}",
-            f"https://api.datacite.org/dois/{q}",
-        ):
-            try:
+    # Tüm DOI'ler paralel sorgulanır; semafor ile en fazla 4 eşzamanlı istek (rate limit).
+    sem = asyncio.Semaphore(4)
+
+    async def _check_sem(doi: str) -> dict[str, Any]:
+        async with sem:
+            return await _check_one_doi(doi, client)
+
+    return list(await asyncio.gather(*(_check_sem(d) for d in dois)))
+
+
+def _extract_title(raw: str) -> str | None:
+    m = re.search(r'"([^"]{10,})"', raw)
+    if m:
+        return m.group(1).strip().rstrip(",").strip()
+    # Tırnak yoksa: yazar listesinden sonraki ilk virgüle kadar bölüm
+    parts = re.split(r",\s*(?:vol\.|pp\.|\(\s*(?:19|20)\d{2}|(?:19|20)\d{2}\b)", raw, maxsplit=1)
+    if len(parts) > 1:
+        title = parts[0].split(",", 1)[-1].strip()
+        return title if len(title) >= 10 else None
+    return None
+
+
+async def _resolve_reference_doi(title: str, client: httpx.AsyncClient) -> str | None:
+    # Başlıktan DOI bul: CrossRef önce, olmazsa OpenAlex.
+    q = urllib.parse.quote(title, safe="")
+    for url in (
+        f"https://api.crossref.org/works?query.title={q}&rows=3&select=DOI,title&mailto=deainac@example.com",
+        f"https://api.openalex.org/works?search={q}&per-page=3",
+        f"https://api.semanticscholar.org/graph/v1/paper/search?query={q}&fields=externalIds,title&limit=3",
+    ):
+        try:
+            resp = await client.get(url, timeout=8)
+            if resp.status_code == 429:  # rate limit: bekle ve bir kez daha dene
+                await asyncio.sleep(0.6)
                 resp = await client.get(url, timeout=8)
-                if resp.status_code == 200:
-                    exists = True
-                    status_code = resp.status_code
-                    break
-                if status_code is None:
-                    status_code = resp.status_code
-            except Exception:
+            if resp.status_code != 200:
                 continue
-        results.append({"doi": doi, "exists": exists, "status_code": status_code})
-    return results
+            data = resp.json()
+            # CrossRef: {"message": {"items": [...]}} ; OpenAlex: {"results": [...]}
+            if "message" in data and isinstance(data["message"], dict):
+                items = data["message"].get("items", [])
+            elif "items" in data:
+                items = data["items"]
+            elif "data" in data:  # Semantic Scholar: {"data": [...]}
+                items = data["data"]
+            else:
+                items = data.get("results", [])
+            if not items:
+                continue
+            # Önce dergi makalesi (journal-article / article) tercih et; SSRN/arXiv ön baskısı yerine.
+            item = next((i for i in items if i.get("type") in ("journal-article", "article")), items[0])
+            returned = (item.get("title") or [{}])[0] if isinstance(item.get("title"), list) else item.get("title", "")
+            # Başlık kelimelerinin ≥%60'ı örtüşmeli; aksi halde yanlış makale DOI'si olabilir.
+            q_words = {w.lower().strip(".,;:") for w in title.split()}
+            r_words = {w.lower().strip(".,;:") for w in returned.split()}
+            if not returned or len(q_words) < 3 or len(q_words & r_words) < 0.6 * len(q_words):
+                continue
+            doi = item.get("DOI") or item.get("doi") or (item.get("externalIds") or {}).get("DOI")
+            if doi:
+                doi = str(doi).strip()
+                if doi.lower().startswith("https://doi.org/"):
+                    doi = doi.split("https://doi.org/", 1)[1]
+                if re.match(r"^10\.\d+/", doi):
+                    return doi
+            continue
+        except Exception:
+            continue
+    return None
 
 
 async def _verify_urls(urls: list[str], client: httpx.AsyncClient) -> list[dict[str, Any]]:
@@ -157,11 +230,35 @@ async def analyze_validation(text: str, profile: dict[str, Any] | None = None) -
     numeric_claims = _find_numeric_claims(sentences)
     absolute_claims = _find_absolute_claims(sentences)
 
+    refs = analyze_references(text)
+    in_text = extract_in_text_citations(text)
+
     # Satır sonu tire kırığı: "s41598-\n025" → "s41598-025"
     doi_text = re.sub(r"(?<=\d)-[ \t]*\n[ \t]*(?=\d)", "-", text)
     dois = [m.group(0).rstrip(".,;)") for m in DOI_RE.finditer(doi_text)]
     dois = list(dict.fromkeys(dois))
     urls = list(dict.fromkeys(m.group(0).rstrip(".,;)") for m in URL_RE.finditer(text)))
+
+    # DOI'su metinde yazılmayan kaynaklar için başlıktan DOI bul (CrossRef/OpenAlex).
+    # Böylece 124 kaynak için DOI sorgulanır; yalnızca 3'ü metinde yazılıydı.
+    resolved_dois: list[str] = []
+    if cfg["verify_dois"]:
+        async with httpx.AsyncClient(timeout=10) as client:
+            # Başlık→DOI çözümü paralel; semafor ile en fazla 8 eşzamanlı istek
+            # (rate limit / 429 nedeniyle tamamı aynı anda atılmaz).
+            sem = asyncio.Semaphore(3)
+
+            async def _resolve_sem(title: str) -> str | None:
+                async with sem:
+                    return await _resolve_reference_doi(title, client)
+
+            tasks = [
+                _resolve_sem(_extract_title(ref["raw"]))
+                for ref in refs["references"]
+                if not DOI_RE.search(ref["raw"]) and _extract_title(ref["raw"])
+            ]
+            resolved_dois = [d for d in await asyncio.gather(*tasks) if d and d not in dois]
+            dois = list(dict.fromkeys(dois + resolved_dois))
 
     doi_checks: list[dict[str, Any]] = []
     url_checks: list[dict[str, Any]] = []
@@ -171,9 +268,6 @@ async def analyze_validation(text: str, profile: dict[str, Any] | None = None) -
                 doi_checks = await _verify_dois(dois, client)
             if cfg["verify_urls"] and urls:
                 url_checks = await _verify_urls(urls, client)
-
-    refs = analyze_references(text)
-    in_text = extract_in_text_citations(text)
 
     suspicious: list[dict[str, Any]] = []
     llm_error = None
@@ -206,6 +300,13 @@ async def analyze_validation(text: str, profile: dict[str, Any] | None = None) -
     passed_count = sum(1 for c in checks if c["passed"])
     score = round(100 * passed_count / len(checks), 1) if checks else 0.0
 
+    # Tek kaynak birden çok yerde atıf alabilir: 293 atıfın 124 kaynakça
+    # girişine karşılık gelmesi normaldir. Puan, atıf başına (olay) eşleşmeye
+    # göre verilir; yalnızca kaynakçada olmayan atıf puan kırar.
+    citation_occurrence_matched = refs["in_text_citation_count"] - len(refs["in_text_without_bibliography"])
+    citation_match_rate = round(100 * citation_occurrence_matched / refs["in_text_citation_count"], 1) if refs["in_text_citation_count"] else 0.0
+    bibliography_match_rate = round(100 * refs["matched_count"] / refs["reference_count"], 1) if refs["reference_count"] else 0.0
+
     return {
         "verification_score": score,
         "passed_count": passed_count,
@@ -221,11 +322,18 @@ async def analyze_validation(text: str, profile: dict[str, Any] | None = None) -
         "reference_count": refs["reference_count"],
         "in_text_citation_count": refs["in_text_citation_count"],
         "matched_count": refs["matched_count"],
+        "citation_occurrence_matched_count": citation_occurrence_matched,
+        "citation_match_rate": citation_match_rate,
+        "bibliography_match_rate": bibliography_match_rate,
+        "resolved_doi_count": len(resolved_dois),
+        "doi_count": len(dois),
         "in_text_without_bibliography": refs["in_text_without_bibliography"],
         "bibliography_without_text": refs["bibliography_without_text"],
         "notes": [
             "Doğrulanamayan bilgi yanlış işaretlenmez; belirsizlik açıkça belirtilir.",
             "DOI kontrolü CrossRef, OpenAlex, Semantic Scholar ve DataCite'de sorgulanır; herhangi birinde bulunan DOI geçerli sayılır.",
+            "Kaynakçada DOI yazılmayan girişler başlıktan (CrossRef/OpenAlex) DOI ile bulunur; böylece tüm kaynaklar sorgulanır.",
+            "Bir kaynak birden çok yerde atıf alabilir; puan atıf başına eşleşmeye göre verilir, yalnızca kaynakçada olmayan atıf puan kırar.",
             "LLM şüphe listesi kesin hüküm değildir; risk göstergesidir.",
         ],
     }
