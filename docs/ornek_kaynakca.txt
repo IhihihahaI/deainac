@@ -1,0 +1,7 @@
+Bu çalışmada literatür taraması yapıldı (Smith, 2023).
+Daha fazla bölüm var (Garcia et al., 2021).
+Numaralı atıf: [1] bulunmaktadır.
+
+Kaynakça
+Smith, J. (2023). Bilimsel araştırmalar. Akademik Dergi, 10(2), 45-67.
+Garcia, M., & Lopez, A. (2021). Yükseköğretimde AI kullanımı. Eğitim Araştırmaları, 15(1), 12-30.

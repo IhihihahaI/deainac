@@ -1,0 +1,4 @@
+Bu örnek akademik metin, AI analizi için test amaçlı hazırlanmıştır. Bu belgede birkaç cümle bulunmaktadır.
+Yapay zekâ kullanım analizi, metnin dilsel ve yapısal göstergelerine dayanır. Bu tür bir analiz, kesin tespit değildir.
+Akademik standartlara uygunluk, özet kelime sayısı, anahtar kelime ve zorunlu bölümler gibi gözetimlerle değerlendirilir.
+Sonuçlar risk göstergesi olarak sunulmalıdır ve hiçbir zaman kesin karar olarak kullanılmamalıdır.

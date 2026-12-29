@@ -1,0 +1,12 @@
+ÖZET
+Bu çalışma, akademik platformların denetimini inceler ve kural motorunun nasıl çalıştığını gösterir. Özet metni yeterince uzun olmalı, çünkü denetim özet kelime aralığını kontrol eder ve bu örnekte kelime sayısı sınırın altında kalır. Ayrıca platform, yapay zekâ destekli araştırma, analiz ve denetim süreçlerini tek bir arayüzde birleştirir; böylece araştırmacılar belgelerini tek tıkla yükleyip, AI risk analizini, kaynakça uyumunu ve kural denetimini aynı ekrandan görebilirler. Bu yaklaşım, akademik çalışmaların standartlara uygunluğunu ölçmeyi kolaylaştırır ve eksik atıfları, yanlış kaynakçaları ve başlık düzensizliklerini görünür hale getirir. Denetim motoru, özet kelime aralığını, anahtar kelime sayısını, zorunlu bölümlerin varlığını, başlık sırasını ve kaynakça ile metin içi atıfların karşılıklı uyumunu tek bir uyum skorunda toplar.
+Anahtar Kelimeler: yapay zekâ, denetim, akademik, kural, analiz
+GİRİŞ
+Giriş bölümü burada yer alır (Smith, 2023) ve (Garcia et al., 2021).
+YÖNTEM
+Yöntem burada açıklanır ve denetim kuralları bu bölümde tanımlanır.
+SONUÇ
+Sonuçlar burada özetlenir ve uyum skoru raporlanır.
+Kaynakça
+Smith, J. (2023). Bilimsel araştırmalar. Akademik Dergi, 10(2), 45-67.
+Garcia, M., & Lopez, A. (2021). Yükseköğretimde AI kullanımı. Eğitim Araştırmaları, 15(1), 12-30.
